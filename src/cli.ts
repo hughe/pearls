@@ -159,6 +159,7 @@ const KNOWN_BOOL_FLAGS = new Set([
 	"help",
 	"version",
 	"stdin-body",
+	"interactive",
 	"quiet",
 	"no-gc", // deprecated no-op: automatic archiving was removed
 	"dry-run",
@@ -214,10 +215,11 @@ function parseArgs(argv: string[]): ParsedArgs {
 				flags[key] = value;
 			}
 		} else if (arg.startsWith("-") && arg.length > 1) {
-			// short flags: -h / -q (boolean), -f/-p/-c (take a value).
+			// short flags: -h/-q/-i (boolean), -f/-p/-c (take a value).
 			const short = arg.slice(1);
 			if (short === "h") flags.help = true;
 			else if (short === "q") flags.quiet = true;
+			else if (short === "i") flags.interactive = true;
 			else if (SHORT_VALUE_FLAGS[short]) {
 				const longKey = SHORT_VALUE_FLAGS[short];
 				const next = argv[i + 1];
@@ -458,6 +460,9 @@ COMMANDS
                          --stdin-body, --priority <0-4>, --parent <id>
                          (pass empty string to clear), --slug <text>
                          (renames the file; --title alone does not).
+  edit [-i | --interactive] <id>
+                         Open the .md file in $EDITOR (default: vi) and wait.
+                         With update flags instead, edit works like update.
   append <id>            Append markdown to a todo's body. Body sources as
                          for create.
   delete <id>            Delete a todo.
@@ -689,12 +694,16 @@ async function main(argv: string[]): Promise<void> {
 	// piped output skip it entirely; when the pager is running, its stdout
 	// is the terminal, so color detection below treats output as a TTY.
 	// --version is a single line — no need to page it (git does the same).
-	// `view` hands the terminal to mdv, so it must not be held by a pager.
+	// A foreground editor or viewer needs the terminal to itself.
+	const editHasFields = parsed.command === "edit" &&
+		["title", "status", "tag", "body", "body-file", "stdin-body", "priority", "parent", "slug"]
+			.some(key => key in parsed.flags);
 	initPager({
 		disabled:
 			Boolean(parsed.flags.json) ||
 			Boolean(parsed.flags.version) ||
 			parsed.command === "version" ||
+			(parsed.command === "edit" && !editHasFields) ||
 			parsed.command === "view" ||
 			parsed.command === "mdv",
 	});
@@ -712,6 +721,10 @@ async function main(argv: string[]): Promise<void> {
 	// Bare `pearls` lists, like `git status`-style zero-arg commands; --help
 	// and `help` above are the explicit ways to see the reference.
 	parsed.command ??= "list";
+
+	if (parsed.flags.interactive && (parsed.command !== "edit" || editHasFields)) {
+		throw new CliError("--interactive is for edit only and cannot be combined with update flags");
+	}
 
 	// Resolve todos dir. --pearls-dir sets PEARLS_DIR (highest priority).
 	// --todo-dir and PI_TODO_PATH are deprecated aliases; warn when used.
@@ -777,8 +790,9 @@ async function main(argv: string[]): Promise<void> {
 		case "new":
 		case "add":
 			return await cmdCreate(run);
-		case "update":
 		case "edit":
+			return editHasFields ? await cmdUpdate(run) : await cmdEditInteractive(run);
+		case "update":
 			return await cmdUpdate(run);
 		case "append":
 			return await cmdAppend(run);
@@ -1084,6 +1098,26 @@ async function cmdCreate(run: RunContext): Promise<void> {
 
 	if (run.json) printJsonTodo(result as TodoRecord);
 	else printHumanTodo(run, result as TodoRecord);
+}
+
+// ---- interactive edit -----------------------------------------------------
+
+async function cmdEditInteractive(run: RunContext): Promise<void> {
+	const id = resolveId(run);
+	if (run.json) throw new CliError("interactive edit does not produce JSON; use update flags with --json");
+	const result = await withTodoLock(run.todosDir, id, run.ctx, async () => {
+		const filePath = path.resolve(getTodoPath(run.todosDir, id));
+		if (!existsSync(filePath)) throw new Error(`pearl ${formatTodoId(id)} not found`);
+		const editor = process.env.EDITOR?.trim() || "vi";
+		// EDITOR can be a command such as 'code --wait'. Only the user's
+		// editor setting is shell syntax; the pearl path is always one argument.
+		return existsSync(editor)
+			? await runForeground(editor, [filePath])
+			: await runForeground("sh", ["-c", `exec ${editor} "$1"`, "pearls-edit", filePath]);
+	});
+	if (typeof result !== "number") fail(result.error);
+	// Propagate failure only after withTodoLock has released the lock.
+	process.exitCode = result;
 }
 
 // ---- update ---------------------------------------------------------------
@@ -1420,29 +1454,27 @@ async function cmdView(run: RunContext): Promise<void> {
 	// how — mdv does. If pearls dies before mdv finishes, mdv is orphaned
 	// but keeps running (it shuts itself down when its page closes).
 	await endOutput();
-	const child = spawn("mdv", [filePath, ...passthrough], { stdio: "inherit" });
+	process.exitCode = await runForeground("mdv", [filePath, ...passthrough]).catch((err: NodeJS.ErrnoException) =>
+		fail(`mdv: ${err.message}`, err.code === "ENOENT" ? 127 : 1),
+	);
+}
+
+async function runForeground(command: string, args: string[]) {
+	const child = spawn(command, args, { stdio: "inherit" });
 	const forwardSignal = (signal: NodeJS.Signals) => child.kill(signal);
 	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
 		process.on(signal, forwardSignal);
 	}
-	const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
-		(resolve) => {
-			child.on("error", (err) => {
-				// Match shell behaviour: 127 for "command not found".
-				const code = (err as NodeJS.ErrnoException).code;
-				fail(`mdv: ${err.message}`, code === "ENOENT" ? 127 : 1);
-			});
-			child.on("exit", (code, signal) => resolve({ code, signal }));
-		},
-	);
-	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-		process.removeListener(signal, forwardSignal);
+	try {
+		return await new Promise<number>((resolve, reject) => {
+			child.once("error", reject);
+			child.once("exit", (code, signal) => resolve(signal ? 128 + os.constants.signals[signal] : code ?? 1));
+		});
+	} finally {
+		for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+			process.removeListener(signal, forwardSignal);
+		}
 	}
-	if (exit.signal !== null) {
-		// Die the same way mdv did instead of inventing an exit code.
-		process.kill(process.pid, exit.signal);
-	}
-	process.exit(exit.code ?? 1);
 }
 
 // ---- summarize-memories ---------------------------------------------------

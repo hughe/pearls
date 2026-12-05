@@ -605,6 +605,30 @@ assert_eq "$(cat "$STUB_DIR/mdv-args")" "$FILE 8080 -n" \
 	"mdv alias passes extra args through to mdv"
 export PATH="$OLD_PATH"
 
+section "interactive edit"
+cat > "$WORK/editor" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+[[ $# == 2 && $2 == "$EXPECTED_FILE" && -f "$EXPECTED_LOCK" ]]
+printf '\nEdited with %s\n' "$1" >> "$2"
+exit "${EDITOR_STATUS:-0}"
+STUB
+chmod +x "$WORK/editor"
+for opt in default -i --interactive; do
+	args=()
+	[[ $opt == default ]] || args+=("$opt")
+	EDITOR="'$WORK/editor' $opt" EXPECTED_FILE="$FILE" EXPECTED_LOCK="$PEARLS_DIR/$ID.lock" \
+		pearls edit "${args[@]}" "T$ID"
+	assert_contains "$(pearls get "$ID")" "Edited with $opt" "edit ($opt) saves to the pearl file"
+done
+EDITOR="sh -c 'exit 7'" assert_status 7 "edit propagates editor failure" pearls edit "$ID"
+EDITOR="sh -c 'kill -TERM \$\$'" assert_status 143 "edit reports editor termination" pearls edit "$ID"
+[[ ! -e "$PEARLS_DIR/$ID.lock" ]] && pass "editor failure releases lock" || fail "editor failure releases lock"
+EDITOR=false assert_status 2 "edit rejects invalid id" pearls edit NOT-AN-ID
+EDITOR=true assert_status 1 "edit rejects missing pearl" pearls edit T00000000
+EDITOR=true assert_status 2 "interactive and update modes are mutually exclusive" pearls edit "$ID" -i --title oops
+EDITOR=true assert_status 2 "interactive edit is not a JSON operation" pearls edit "$ID" --json
+
 section "update (title + tags + body)"
 out="$(pearls update "TODO-$ID" --title "Write better docs" --tag docs --tag urgent --body "Replaced body.")"
 assert_contains "$out" "Write better docs" "update changed title"

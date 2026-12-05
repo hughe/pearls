@@ -61,7 +61,7 @@ _pearls() {
 		'new:alias for create'
 		'add:alias for create'
 		'update:update a todo'
-		'edit:alias for update'
+		'edit:open a pearl in your editor or update its fields'
 		'append:append markdown to a todo body'
 		'delete:delete a todo'
 		'rm:alias for delete'
@@ -138,7 +138,11 @@ _pearls() {
 						'--json[emit stable JSON output]'
 					;;
 				update|edit)
-					_arguments \\
+					local -a edit_opts
+					if [[ \${words[1]} == edit ]]; then
+						edit_opts=('(-i --interactive)'{-i,--interactive}'[open in your editor (default)]')
+					fi
+					_arguments $edit_opts \\
 						'1:pearl id:_pearls_ids' \\
 						'--title[set the title]:title' \\
 						'--tag[replace tags (repeatable)]:tag' \\

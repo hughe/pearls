@@ -129,6 +129,7 @@ removed by `migrate-layout` if present.)
 | `search <query…>`       | Fuzzy-search by id / title / tags / status / assignment. Prints `T<id>  <title>` per match. Add `--closed` to include closed todos; add `--json` for the same shape as `list --json`. |
 | `get <id>` / `show <id>`| Single todo, body included.                                          |
 | `create <title…>`       | `--tag` (repeatable), `--status`, `--body`, `--body-file`, `--stdin-body`, `--slug` (filename slug; defaults to the title). |
+| `edit <id>`             | Open the pearl’s Markdown file in `$EDITOR` (default: `vi`). `-i` and `--interactive` explicitly select this mode. Pearls holds the write lock until the editor exits; for VS Code, use `EDITOR='code --wait'`. Pass update flags instead for a non-interactive edit. |
 | `update <id>`           | Same body sources, plus `--title`, `--status`, `--tag` (replaces), `--slug` (renames the file). |
 | `append <id>`           | Append markdown to body (from `--body` / file / stdin).              |
 | `close <id>`            | Shortcut for `update --status closed`.                               |
