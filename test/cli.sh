@@ -565,44 +565,43 @@ assert_eq "$out" "$FILE" "path prints absolute file path"
 assert_status 2 "get rejects bad id"  pearls get NOT-AN-ID
 assert_status 1 "get reports missing" pearls get TODO-00000000
 
-section "view (mdv)"
+section "view (vv)"
 assert_status 2 "view rejects bad id"  pearls view NOT-AN-ID
 assert_status 1 "view reports missing pearl"  pearls view TODO-00000000
 
-# Stub mdv so the test doesn't need the real viewer (or a browser).
+# Stub vv so the test doesn't need the real viewer (or a browser).
 STUB_DIR="$WORK/stub"
 mkdir -p "$STUB_DIR"
-cat > "$STUB_DIR/mdv" <<'STUB'
+cat > "$STUB_DIR/vv" <<'STUB'
 #!/usr/bin/env bash
-printf '%s\n' "$*" > "${0%/*}/mdv-args"
-exit "${MDV_STUB_STATUS:-0}"
+printf '%s\n' "$*" > "${0%/*}/vv-args"
+exit "${VV_STUB_STATUS:-0}"
 STUB
-chmod +x "$STUB_DIR/mdv"
+chmod +x "$STUB_DIR/vv"
 
 OLD_PATH="$PATH"
 export PATH="$STUB_DIR:$PATH"
-assert_status 0 "view runs mdv and exits with its status (0)"  pearls view "$ID"
-assert_eq "$(cat "$STUB_DIR/mdv-args")" "$FILE" \
-	"view passes the pearl's file path to mdv"
-export MDV_STUB_STATUS=7
-assert_status 7 "view exits with mdv's status (7)"  pearls view "$ID"
-unset MDV_STUB_STATUS
+assert_status 0 "view runs vv and exits with its status (0)"  pearls view "$ID"
+assert_eq "$(cat "$STUB_DIR/vv-args")" "$FILE" \
+	"view passes the pearl's file path to vv"
+export VV_STUB_STATUS=7
+assert_status 7 "view exits with vv's status (7)"  pearls view "$ID"
+unset VV_STUB_STATUS
 pearls view "$ID" 8080 -- -n >/dev/null 2>&1
-assert_eq "$(cat "$STUB_DIR/mdv-args")" "$FILE 8080 -n" \
-	"view passes extra args through to mdv"
+assert_eq "$(cat "$STUB_DIR/vv-args")" "$FILE 8080 -n" \
+	"view passes extra args through to vv"
 
-# mdv is an alias for view
-assert_status 2 "mdv alias rejects bad id"  pearls mdv NOT-AN-ID
-assert_status 1 "mdv alias reports missing pearl"  pearls mdv TODO-00000000
-assert_status 0 "mdv alias runs mdv and exits with its status (0)"  pearls mdv "$ID"
-assert_eq "$(cat "$STUB_DIR/mdv-args")" "$FILE" \
-	"mdv alias passes the pearl's file path to mdv"
-export MDV_STUB_STATUS=7
-assert_status 7 "mdv alias exits with mdv's status (7)"  pearls mdv "$ID"
-unset MDV_STUB_STATUS
-pearls mdv "$ID" 8080 -- -n >/dev/null 2>&1
-assert_eq "$(cat "$STUB_DIR/mdv-args")" "$FILE 8080 -n" \
-	"mdv alias passes extra args through to mdv"
+# vv and mdv are aliases for view
+for ALIAS in vv mdv; do
+	assert_status 2 "$ALIAS alias rejects bad id"  pearls "$ALIAS" NOT-AN-ID
+	assert_status 1 "$ALIAS alias reports missing pearl"  pearls "$ALIAS" TODO-00000000
+	assert_status 0 "$ALIAS alias runs vv and exits with its status (0)"  pearls "$ALIAS" "$ID"
+	assert_eq "$(cat "$STUB_DIR/vv-args")" "$FILE" \
+		"$ALIAS alias passes the pearl's file path to vv"
+	export VV_STUB_STATUS=7
+	assert_status 7 "$ALIAS alias exits with vv's status (7)"  pearls "$ALIAS" "$ID"
+	unset VV_STUB_STATUS
+done
 export PATH="$OLD_PATH"
 
 section "interactive edit"

@@ -1,0 +1,5 @@
+Script started on 2026-12-07 16:05:35-07:00 [COMMAND="pearls view T1362219f" <not executed on terminal>]
+mdv: serving T1362219f-add-pearls-version-and-pearls-mdv-aliase.md at http://127.0.0.1:44527/ (watch mode: reloads on change, shuts down when the browser window closes; Ctrl+C to stop)
+^Zmdv: browser window closed; shutting down
+
+Script done on 2026-12-07 16:05:42-07:00 [COMMAND_EXIT_CODE="0"]

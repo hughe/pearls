@@ -74,7 +74,8 @@ _pearls() {
 		'memories:list memories'
 		'dir:print the resolved todos directory'
 		'path:print the path to a todo file'
-		'view:view a pearl in mdv'
+		'view:view a pearl in vv (browser)'
+		'vv:alias for view'
 		'mdv:alias for view'
 		'reslug:re-derive the filename slug from the title'
 		'migrate-filenames:rename old todo files to the current scheme'
@@ -187,8 +188,8 @@ _pearls() {
 				path)
 					_arguments '1:pearl id:_pearls_ids'
 					;;
-				view|mdv)
-					_arguments '1:pearl id:_pearls_ids' '::mdv argument'
+				view|vv|mdv)
+					_arguments '1:pearl id:_pearls_ids' '::vv argument'
 					;;
 				reslug)
 					_arguments \\

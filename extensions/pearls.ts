@@ -613,7 +613,7 @@ class TodoActionMenuComponent extends Container {
 		const closed = isTodoClosed(todo.status);
 		const title = todo.title || "(untitled)";
 		const options: SelectItem[] = [
-			{ value: "view", label: "view", description: "Open in mdv (browser)" },
+			{ value: "view", label: "view", description: "Open in vv (browser)" },
 			{ value: "work", label: "work", description: "Work on todo" },
 			{ value: "refine", label: "refine", description: "Refine task" },
 			...(closed
@@ -2831,7 +2831,7 @@ export default function todosExtension(pi: ExtensionAPI) {
 						return "exit";
 					}
 					if (action === "view") {
-						// Delegate viewing to mdv (../mdv): it renders the pearl in
+						// Delegate viewing to vv (../vv): it renders the pearl in
 						// the browser (mermaid included) and keeps running until
 						// the tab closes. Fire-and-forget so the TUI stays live.
 						const filePath = path.resolve(getTodoPath(todosDir, record.id));
@@ -2839,18 +2839,18 @@ export default function todosExtension(pi: ExtensionAPI) {
 							ctx.ui.notify(`Pearl ${displayTodoIdFor(record)} not found`, "error");
 							return "stay";
 						}
-						const child = spawn("mdv", [filePath], {
+						const child = spawn("vv", [filePath], {
 							stdio: "ignore",
 							detached: true,
 						});
 						child.on("error", (error) => {
 							const message =
 								error instanceof Error ? error.message : String(error);
-							ctx.ui.notify(`mdv: ${message}`, "error");
+							ctx.ui.notify(`vv: ${message}`, "error");
 						});
 						child.unref();
 						ctx.ui.notify(
-							`Opening ${displayTodoIdFor(record)} in mdv`,
+							`Opening ${displayTodoIdFor(record)} in vv`,
 							"info",
 						);
 						return "stay";

@@ -484,13 +484,15 @@ COMMANDS
                          filters like on list.
   dir                    Print the resolved todos directory.
   path <id>              Print the absolute path to a todo's .md file.
-  view <id> [mdv-args]   Open the pearl in mdv, which renders it in your
-                         browser. pearls runs mdv in the foreground and
-                         exits with mdv's status; extra args after <id>
-                         are passed to mdv (a port, or flags after -- ,
-                         e.g. 'pearls view <id> -- -n' for one-shot mode).
-                         Requires mdv on $PATH.
-  mdv <id> [mdv-args]    Alias for view.
+  view <id> [vv-args]    Open the pearl in vv (the markdown and HTML
+                         viewer), which renders it in your browser. pearls
+                         runs vv in the foreground and exits with its
+                         status; extra args after <id> are passed to vv
+                         (a port, or flags after -- , e.g.
+                         'pearls view <id> -- -n' for one-shot mode).
+                         Requires vv on $PATH.
+  vv <id> [vv-args]      Alias for view.
+  mdv <id> [mdv-args]    Alias for view (mdv was vv's predecessor).
   reslug <id>            Re-derive the filename slug from the todo's current
                          title and rename the file.
   migrate-filenames      Bring filenames up to date: todos still using the
@@ -550,7 +552,7 @@ EXAMPLES
   pearls search -p 0                   # only priority-0 todos
   pearls search -c Tdeadbeef           # children of Tdeadbeef
   pearls append Tdeadbeef --stdin-body < notes.md
-  pearls view Tdeadbeef               # render it in your browser via mdv
+  pearls view Tdeadbeef               # render it in your browser via vv
   pearls close Tdeadbeef
   pearls archive --days 0 --dry-run   # preview archiving all closed pearls
   pearls create "Long title here" --slug short-name
@@ -705,6 +707,7 @@ async function main(argv: string[]): Promise<void> {
 			parsed.command === "version" ||
 			(parsed.command === "edit" && !editHasFields) ||
 			parsed.command === "view" ||
+			parsed.command === "vv" ||
 			parsed.command === "mdv",
 	});
 
@@ -816,6 +819,7 @@ async function main(argv: string[]): Promise<void> {
 		case "path":
 			return cmdPath(run);
 		case "view":
+		case "vv":
 		case "mdv":
 			return await cmdView(run);
 		case "reslug":
@@ -1443,37 +1447,58 @@ async function cmdView(run: RunContext): Promise<void> {
 	if (!existsSync(filePath)) {
 		fail(`pearl ${formatTodoId(id)} not found`, 1);
 	}
-	// Anything after <id> passes straight through to mdv — e.g. a port
-	// number positionally, or mdv flags behind a `--` separator
+	// Anything after <id> passes straight through to vv — e.g. a port
+	// number positionally, or vv flags behind a `--` separator
 	// (`pearls view <id> -- -n` for one-shot mode).
 	const passthrough =
 		typeof run.flags.id === "string" ? run.positional : run.positional.slice(1);
 
-	// Node offers no exec(3), so this is the next best thing: mdv inherits
-	// our stdio, signals are forwarded to it, and pearls exits when — and
-	// how — mdv does. If pearls dies before mdv finishes, mdv is orphaned
-	// but keeps running (it shuts itself down when its page closes).
+	// Node offers no exec(3), so this is the next best thing: vv inherits
+	// our stdio, signals (including Ctrl+Z suspend) are forwarded to it,
+	// and pearls exits when — and how — vv does. If pearls dies before vv
+	// finishes, vv is orphaned but keeps running (it shuts itself down
+	// when its pages close).
 	await endOutput();
-	process.exitCode = await runForeground("mdv", [filePath, ...passthrough]).catch((err: NodeJS.ErrnoException) =>
-		fail(`mdv: ${err.message}`, err.code === "ENOENT" ? 127 : 1),
+	process.exitCode = await runForeground("vv", [filePath, ...passthrough]).catch((err: NodeJS.ErrnoException) =>
+		fail(`vv: ${err.message}`, err.code === "ENOENT" ? 127 : 1),
 	);
 }
+
+const FORWARDED_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 async function runForeground(command: string, args: string[]) {
 	const child = spawn(command, args, { stdio: "inherit" });
 	const forwardSignal = (signal: NodeJS.Signals) => child.kill(signal);
-	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+	for (const signal of FORWARDED_SIGNALS) {
 		process.on(signal, forwardSignal);
 	}
+	// Ctrl+Z: the terminal stops the whole foreground process group, but a
+	// process with a SIGTSTP handler installed is not stopped by default,
+	// so that is the one signal to handle explicitly. Pass it on to the
+	// child, drop our handler, and re-raise it so the kernel stops pearls
+	// as well; the shell then regains control and `fg` resumes both.
+	const suspend = () => {
+		child.kill("SIGTSTP");
+		process.removeListener("SIGTSTP", suspend);
+		process.once("SIGCONT", onContinue);
+		process.kill(process.pid, "SIGTSTP");
+	};
+	const onContinue = () => {
+		child.kill("SIGCONT");
+		process.on("SIGTSTP", suspend);
+	};
+	process.on("SIGTSTP", suspend);
 	try {
 		return await new Promise<number>((resolve, reject) => {
 			child.once("error", reject);
 			child.once("exit", (code, signal) => resolve(signal ? 128 + os.constants.signals[signal] : code ?? 1));
 		});
 	} finally {
-		for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+		for (const signal of FORWARDED_SIGNALS) {
 			process.removeListener(signal, forwardSignal);
 		}
+		process.removeListener("SIGTSTP", suspend);
+		process.removeListener("SIGCONT", onContinue);
 	}
 }
 
