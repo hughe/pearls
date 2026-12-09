@@ -8,22 +8,26 @@
 #   npm config set prefix ~/.npm-global
 #
 # Also installs the bundled agent skill (skills/pearls) into the Agent
-# Skills user directory, ~/.agents/skills/pearls, so agents such as Pi
-# discover it in every project. Skip with --no-skill, or change the
-# destination with PEARLS_SKILLS_DIR=<dir>.
+# Skills user directory, ~/.agents/skills/pearls, and the Pi extension
+# (extensions/pearls.ts) into ~/.pi/agent/extensions/pearls/, where Pi
+# auto-discovers both in every project. Skip either with --no-skill or
+# --no-extension; change destinations with PEARLS_SKILLS_DIR=<dir> and
+# PEARLS_EXTENSIONS_DIR=<dir>.
 #
-# Usage:  scripts/install.sh [--no-skill]
+# Usage:  scripts/install.sh [--no-skill] [--no-extension]
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
 install_skill=1
+install_extension=1
 for arg in "$@"; do
 	case "$arg" in
 		--no-skill) install_skill=0 ;;
+		--no-extension) install_extension=0 ;;
 		*)
-			echo "pearls: unknown option '$arg' (usage: scripts/install.sh [--no-skill])" >&2
+			echo "pearls: unknown option '$arg' (usage: scripts/install.sh [--no-skill] [--no-extension])" >&2
 			exit 2
 			;;
 	esac
@@ -114,6 +118,71 @@ if (( install_skill )); then
 	cp -R "$skill_src" "$skills_dir/pearls"
 	echo "==> Installed skill: $skills_dir/pearls/SKILL.md"
 	echo "    (agents pick it up on next start; in Pi, run /reload)"
+fi
+
+# --- Pi extension --------------------------------------------------------------
+
+# Pi auto-discovers ~/.pi/agent/extensions/pearls/package.json (via its
+# `pi.extensions` field). The extension imports the `yaml` npm package, which
+# Pi does not provide, so the install needs its own node_modules — hence a
+# package directory rather than a loose .ts file. The manifest is generated
+# here (not copied from the repo's package.json) so it declares only the one
+# runtime dependency: the repo's peerDependencies use "*" and npm would
+# otherwise fetch fresh copies of Pi's own packages, which must come from
+# the host.
+if (( install_extension )); then
+	ext_src="$root/extensions/pearls.ts"
+	if [[ ! -f "$ext_src" ]]; then
+		echo "pearls: extension not found at $ext_src." >&2
+		exit 1
+	fi
+	ext_dir="${PEARLS_EXTENSIONS_DIR:-${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/extensions}/pearls"
+	if [[ -e "$ext_dir" && ! -d "$ext_dir" ]]; then
+		echo "pearls: '$ext_dir' exists but is not a directory; move it aside and re-run." >&2
+		exit 1
+	fi
+	mkdir -p "$ext_dir"
+	rm -rf "$ext_dir/pearls.ts" "$ext_dir/node_modules" "$ext_dir/package.json" "$ext_dir/package-lock.json"
+	cp "$ext_src" "$ext_dir/pearls.ts"
+	yaml_range="$(node -p "require('$root/package.json').dependencies.yaml")"
+	cat > "$ext_dir/package.json" <<EOF
+{
+  "name": "pearls-extension",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "yaml": "$yaml_range"
+  },
+  "pi": {
+    "extensions": ["./pearls.ts"]
+  }
+}
+EOF
+	# Install only the declared runtime dependency (yaml). Pi itself supplies
+	# everything else the extension imports.
+	(
+		cd "$ext_dir"
+		npm install --omit=dev --no-audit --no-fund --package-lock-only --silent
+		npm install --omit=dev --no-audit --no-fund --silent
+	) || {
+		echo "pearls: npm install failed for the extension at $ext_dir." >&2
+		exit 1
+	}
+	if [[ ! -d "$ext_dir/node_modules/yaml" ]]; then
+		echo "pearls: extension installed but 'yaml' is missing from $ext_dir/node_modules." >&2
+		exit 1
+	fi
+	echo "==> Installed extension: $ext_dir/pearls.ts"
+	echo "    (Pi auto-discovers it; run /reload or restart Pi)"
+	if grep -q "pearls" "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/settings.json" 2>/dev/null; then
+		cat <<EOF
+note: ~/.pi/agent/settings.json still references pearls in 'packages'. That
+would load the extension twice; remove the old entries with:
+
+  pi remove <source>        # for each pearls entry; 'pi list' shows them
+EOF
+	fi
 fi
 
 echo "==> Tip: run scripts/install-completions.sh for zsh completions."

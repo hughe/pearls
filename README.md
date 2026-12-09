@@ -58,9 +58,17 @@ If your npm prefix is system-owned, point it at a user directory first
 
 The script also copies the bundled `pearls` agent skill (`skills/pearls/`) to
 `~/.agents/skills/pearls/`, where Pi and other Agent Skills-aware agents
- discover it in every project. Use `--no-skill` to skip, or
-`PEARLS_SKILLS_DIR=<dir>` to install it elsewhere. After installing, run `/reload`
-in Pi (or restart it) to pick up the skill.
+ discover it in every project, and installs the Pi extension
+(`extensions/pearls.ts`) to `~/.pi/agent/extensions/pearls/`, which Pi
+auto-discovers. The extension is installed as a small package with its own
+`node_modules` because it depends on the `yaml` npm package, which Pi does not
+provide. Use `--no-skill` or `--no-extension` to skip either, or
+`PEARLS_SKILLS_DIR=<dir>` / `PEARLS_EXTENSIONS_DIR=<dir>` to install elsewhere.
+After installing, run `/reload` in Pi (or restart it) to pick up the changes.
+
+If your `~/.pi/agent/settings.json` already lists pearls under `packages`
+(e.g. a `../../projects/pearls` entry from developing on a checkout), remove
+those with `pi remove <source>` so the extension isn't loaded twice.
 
 Or, by hand:
 
