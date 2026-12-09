@@ -7,11 +7,27 @@
 #
 #   npm config set prefix ~/.npm-global
 #
-# Usage:  scripts/install.sh
+# Also installs the bundled agent skill (skills/pearls) into the Agent
+# Skills user directory, ~/.agents/skills/pearls, so agents such as Pi
+# discover it in every project. Skip with --no-skill, or change the
+# destination with PEARLS_SKILLS_DIR=<dir>.
+#
+# Usage:  scripts/install.sh [--no-skill]
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
+
+install_skill=1
+for arg in "$@"; do
+	case "$arg" in
+		--no-skill) install_skill=0 ;;
+		*)
+			echo "pearls: unknown option '$arg' (usage: scripts/install.sh [--no-skill])" >&2
+			exit 2
+			;;
+	esac
+done
 
 # --- prerequisites ----------------------------------------------------------
 
@@ -74,6 +90,30 @@ note: '$prefix/bin' is not on your PATH. Add:
 
 to your shell rc, or link it into a directory that already is.
 EOF
+fi
+
+# --- agent skill ---------------------------------------------------------------
+
+# Copy the skill rather than symlink: a symlink into this checkout breaks
+# if the checkout moves or is deleted, and some agents only scan the
+# directory shallowly. `cp -R` overwrites the files in place, so re-running
+# the installer refreshes an existing copy.
+if (( install_skill )); then
+	skills_dir="${PEARLS_SKILLS_DIR:-$HOME/.agents/skills}"
+	skill_src="$root/skills/pearls"
+	if [[ ! -f "$skill_src/SKILL.md" ]]; then
+		echo "pearls: skill not found at $skill_src (expected skills/pearls/SKILL.md)." >&2
+		exit 1
+	fi
+	if [[ -e "$skills_dir/pearls" && ! -d "$skills_dir/pearls" ]]; then
+		echo "pearls: '$skills_dir/pearls' exists but is not a directory; move it aside and re-run." >&2
+		exit 1
+	fi
+	mkdir -p "$skills_dir"
+	rm -rf "$skills_dir/pearls"
+	cp -R "$skill_src" "$skills_dir/pearls"
+	echo "==> Installed skill: $skills_dir/pearls/SKILL.md"
+	echo "    (agents pick it up on next start; in Pi, run /reload)"
 fi
 
 echo "==> Tip: run scripts/install-completions.sh for zsh completions."

@@ -56,6 +56,12 @@ scripts/install.sh
 If your npm prefix is system-owned, point it at a user directory first
 (`npm config set prefix ~/.npm-global`, plus `export PATH="$HOME/.npm-global/bin:$PATH"`).
 
+The script also copies the bundled `pearls` agent skill (`skills/pearls/`) to
+`~/.agents/skills/pearls/`, where Pi and other Agent Skills-aware agents
+ discover it in every project. Use `--no-skill` to skip, or
+`PEARLS_SKILLS_DIR=<dir>` to install it elsewhere. After installing, run `/reload`
+in Pi (or restart it) to pick up the skill.
+
 Or, by hand:
 
 ```sh
